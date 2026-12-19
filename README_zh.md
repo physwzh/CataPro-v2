@@ -1,131 +1,110 @@
-# CataPro-v2 — 推理
+# CataPro-v2
 
 [English](README.md) | **中文**
 
-CataPro-v2 是 [CataPro](https://github.com/zchwang/CataPro) 的**微调**版本。它保留 CataPro 冻结的绝对
-预测通路，并新增一条**可训练的突变效应残差通路**，使得对于同一酶/底物对的一组突变体，模型能够按测得的
-动力学效应给它们排序——同时 kcat、Km 与 kcat/Km 仍共用**同一套架构**。
+CataPro-v2 根据酶序列和底物 SMILES 预测催化周转数（kcat）、米氏常数（Km）和催化效率（kcat/Km）。模型结合 ProtT5 蛋白质嵌入、MolT5 底物嵌入和 MACCS 指纹，并通过**以酶–底物组为中心的突变效应残差**学习同组变体之间的动力学差异。
 
-预测酶动力学参数——转化数（kcat）、米氏常数（Km）与催化效率（kcat/Km）——是酶发现与工程的核心。
-CataPro-v2 建立在与 CataPro 相同的、无偏的 0.4 序列相似度 10 折交叉验证数据集之上（采集自 BRENDA 与
-SABIO-RK），但与"每折一个预测头"不同，它是在已发布的分折基座模型之上微调一个*以靶点为中心*的残差。
+对 kcat 和 Km，模型将冻结的绝对值预测与可训练的残差修正相加：
 
-对于共享同一个（酶，底物）组的一批行，
-
-```
-out = out_abs(x)  +  scale · delta(x − group_mean(x))
+```text
+out = out_abs(x) + scale · tanh(delta(x − group_mean(x)))
+scale = delta_max · sigmoid(gate)
 ```
 
-其中 `out_abs` 是冻结的 CataPro 预测（初始化时逐位一致），`delta` 是**有界**的突变效应项
-（`tanh`，故 ∈ (−1, 1)），`scale = delta_max · sigmoid(gate)`（同样有界）。仅含单行的组
-`delta = 0`，此时预测回退到已发布的 CataPro 基座模型。
+kcat/Km 模型将预测的 log₁₀ kcat 与 log₁₀ Km 之差和独立的融合预测结合，再加上该任务的有界残差修正。CataPro-v2 使用 RMSE 和成对 hinge 排序损失进行微调。
 
-<img src="models/fig1_architecture.png">
-
-> **本仓库只包含 CataPro-v2 的推理代码与规范微调模型权重。** 微调流程（训练代码、超参数、交叉验证
-> 以及一轴消融变体）不在本次发布之列；随附的只有 CataPro-v2 手稿中写明的模型族——
-> `dual_residual_stabilized__composite_hinge`，且运行推理所需的全部权重都是自包含的（冻结的绝对通路
-> 已存于各 `model.pth` 内部）。
-
----
+<img src="models/fig1_architecture.png" alt="CataPro-v2 模型架构">
 
 ## 1. 创建 CataPro-v2 环境
 
-运行 CataPro-v2 需要创建一个包含以下包的 conda 环境：
-
-```
-pytorch >= 1.13.0
-transformers
-numpy
-pandas
-RDKit
+```bash
+conda create -n catapro-v2 -c conda-forge python=3.9 rdkit numpy pandas scipy scikit-learn sentencepiece
+conda activate catapro-v2
+pip install torch transformers
 ```
 
-此外，CataPro-v2 依赖与 CataPro 相同的两个预训练编码器，分别用于从酶和底物中提取特征。它们
-**需要你自行下载**并放到 `models/` 下：
+下载以下预训练编码器的模型权重和分词器文件，并放到对应位置：
 
-| 模型 | 用途 | 放置位置 |
+| 编码器 | 用途 | 放置位置 |
 |---|---|---|
-| [prot_t5_xl_uniref50](https://huggingface.co/Rostlab/prot_t5_xl_uniref50) | 酶序列编码器（1024 维） | `models/prot_t5_xl_uniref50/` |
-| [molt5-base-smiles2caption](https://huggingface.co/laituan245/molt5-base-smiles2caption) | 底物 SMILES 编码器（768 维） | `models/molt5-base-smiles2caption/` |
+| [ProtT5](https://huggingface.co/Rostlab/prot_t5_xl_uniref50) | 酶序列编码（1024 维） | `models/prot_t5_xl_uniref50/` |
+| [MolT5](https://huggingface.co/laituan245/molt5-base-smiles2caption) | 底物 SMILES 编码（768 维） | `models/molt5-base-smiles2caption/` |
 
-> `models/prot_t5_xl_uniref50` 与 `models/molt5-base-smiles2caption` 是**唯一**两个未随附的条目——
-> 请从上面的链接下载权重并放到对应位置。仓库中其余文件都是真实文件，可直接运行。
-
----
+两个编码器目录由 `.gitignore` 排除。推理从 `finetune/train/` 加载微调权重；`models/` 下的三个任务权重目录用于初始化训练。
 
 ## 2. 仓库结构
 
-```
+```text
 CataPro-v2/
-  README.md                     # 英文说明
-  README_zh.md                  # 本文件（中文说明）
-  LICENSE
-  models/
-    fig1_architecture.png
-    prot_t5_xl_uniref50/        # <- 需下载（链接见上）
-    molt5-base-smiles2caption/  # <- 需下载（链接见上）
-  samples/sample_inp.csv        # 推理输入示例
-  inference/
-    predict_v2.py               # CataPro-v2 推理（微调后的 delta 模型）
-    utils.py                    # 特征提取（ProtT5 / MolT5 / MACCS）
-  finetune/train/
-    common/
-      data.py                   # N_FEAT、组均值 delta 上下文、predict_array
-      model.py                  # DualStreamRegressor / ActivityModel 定义
-      eval_model.py             # load_model_for_run（读取 run_config.json + model.pth）
-    kcat/dual_residual_stabilized__composite_hinge/          # 规范 kcat 权重
-    Km/dual_residual_stabilized__composite_hinge/            # 规范 Km 权重
-    kcat_over_Km/dual_residual_stabilized__composite_hinge/  # 规范 kcat/Km 权重
+├── README.md
+├── README_zh.md
+├── LICENSE
+├── models/
+│   ├── fig1_architecture.png
+│   ├── kcat_models/              # kcat 的十折初始权重
+│   ├── Km_models/                # Km 的十折初始权重
+│   ├── act_models/               # kcat/Km 的十折初始权重
+│   ├── prot_t5_xl_uniref50/      # 需单独下载
+│   └── molt5-base-smiles2caption/ # 需单独下载
+├── samples/
+│   └── sample_inp.csv
+├── inference/
+│   ├── predict_v2.py             # 推理入口
+│   └── utils.py                  # ProtT5、MolT5 和 MACCS 特征
+└── finetune/
+    ├── datasets/
+    │   ├── kcat_mutant.csv
+    │   ├── Km_mutant.csv
+    │   └── kcat-over-Km_mutant.csv
+    └── train/
+        ├── common/               # 特征缓存、模型、损失函数及训练代码
+        ├── run_training.py        # 读取逐折配置并启动训练
+        ├── kcat/                 # 四种方法
+        ├── Km/                   # 四种方法
+        └── kcat_over_Km/         # CataPro-v2
 ```
 
-每个规范的 `.../dual_residual_stabilized__composite_hinge/` 目录只含推理所需的两个文件：
-`model.pth`（微调权重，已含冻结的绝对通路）与 `run_config.json`（重建架构所用的开关）。
-
----
+`kcat/` 和 `Km/` 各含 `CataPro-v2/`、`dual-residual/`、`lambdarank/` 和 `single-stream/`。`kcat_over_Km/` 提供 `CataPro-v2/`。每个方法目录都有 `train.sh` 和 `fold0/` 至 `fold9/`；每折包含 `model.pth` 和 `run_config.json`。仓库共提供 **90 份微调权重**和 **30 份初始权重**。
 
 ## 3. 使用
 
 ### 3.1 准备输入文件
 
-酶与底物信息应组织成一个 pandas DataFrame（CSV）。每行必须包含 `Enzyme_id`（UniProt 登录号）、
-`type`（野生型写 `wild`，突变体写突变本身，如 `V181I`）、酶的 `sequence` 以及底物的 `smiles`：
+输入 CSV 需要保留第一列索引，格式见 [samples/sample_inp.csv](samples/sample_inp.csv)。其余列为酶标识 `Enzyme_id`、变体名称 `type`、该变体的完整蛋白质序列 `sequence` 和底物 `smiles`。
 
-|   Enzyme_id   |   type    |   sequence    |   smiles  |
-|---------------|-----------|---------------|-----------|
-|   P10632  |   wild    |   MEPFVVLVLCLSFMLLFSLWRQSCRR...    |   CCCCCC=CCC=CCC=CCC=CCCCC(=O)O  |
-|   P10632  |   V181I   |   MEPFVVLVLCLSFMLLFSLWRQSCRR...    |   CCCCCC=CCC=CCC=CCC=CCCCC(=O)O  |
-|   P10632  |   I331T   |   MEPFVVLVLCLSFMLLFSLWRQSCRR...    |   CCCCCC=CCC=CCC=CCC=CCCCC(=O)O  |
+| Enzyme_id | type | sequence（仅展示前缀） | smiles |
+|---|---|---|---|
+| P10632 | wild | MEPFVVLVLCLSFMLLFSLWRQSCRR… | CCCCCC=CCC=CCC=CCC=CCCCC(=O)O |
+| P10632 | V181I | MEPFVVLVLCLSFMLLFSLWRQSCRR… | CCCCCC=CCC=CCC=CCC=CCCCC(=O)O |
+| P10632 | I331T | MEPFVVLVLCLSFMLLFSLWRQSCRR… | CCCCCC=CCC=CCC=CCC=CCCCC(=O)O |
 
-`samples/sample_inp.csv` 完整给出该组——细胞色素 P450 2C8（`P10632`）在花生四烯酸上的四个单点突变
-（`V181I`、`I331T`、`I244V`、`L361F`）。同一个酶、多个突变、共享同一个（酶，底物）组，故以靶点为中心的
-delta 通路被激活；它取自外部突变测试集（*KcatTIE*）中排序效果较好的一组，CataPro-v2 在该组五个不同
-变体上的按靶点 PCC 由 0.61 提升到 0.95（SCC 1.00）。
+示例文件包含细胞色素 P450 2C8（P10632）的野生型和四个单点突变体。推理按 `Enzyme_id` 和 `smiles` 分组。需要一起比较的突变体应放在同一输入文件中，并使用相同的酶 ID 和 SMILES。组内只有一行时，残差通路的输入为零向量。
 
-### 3.2 运行 CataPro-v2 推理
+### 3.2 运行推理
 
-`inference/predict_v2.py` 从 `finetune/train/` 载入规范微调模型
-（`dual_residual_stabilized__composite_hinge`），并施加以靶点为中心的 delta 通路：
+在仓库根目录运行：
 
-```
+```bash
 python inference/predict_v2.py \
     -inp_fpath samples/sample_inp.csv \
     -out_fpath catapro_v2_predict_score.csv \
     -model_dpath models \
-    -device cuda:0
+    -device cpu
 ```
 
-输入列与上面相同；输出与 CataPro 预测文件同构：
+GPU 推理可使用 `-device cuda:0`。脚本从 `finetune/train/<任务>/CataPro-v2/fold0/` 加载三个任务的权重。输出是下列 CSV 列，预测值均为 log₁₀ 尺度：
 
-```
+```text
 fasta_id, smiles, pred_log10[kcat(s^-1)], pred_log10[Km(M)], pred_log10[kcat/Km(s^-1 M^-1)]
 ```
 
-**关于分组的说明。** delta 项以由 `Enzyme_id` 与 `smiles` 构成的（酶，底物）组为中心（因推理输入中
-没有底物名称，故以底物的结构即 SMILES 作为其标识）。只有当一组包含**至少两行**时它才有意义；单行的组
-`delta = 0`，即冻结的 CataPro 基座模型输出。这与模型的训练和评估方式一致。
+### 3.3 运行微调
 
----
+```bash
+bash finetune/train/kcat/CataPro-v2/train.sh --fold 0 --device cuda:0
+```
+
+将 `--fold 0` 换为 `--all-folds` 可依次训练十折。入口读取每折的配置，首次运行会从 CSV 和编码器生成特征缓存。输出默认写入 `finetune/runs/<任务>/<方法>/foldN/`，可用 `--output-root` 修改。kcat/Km 微调使用相同折号的 kcat 和 Km 权重；使用自己训练的两组权重时，可传入 `--dependency-root finetune/runs`。
 
 ## 联系
 

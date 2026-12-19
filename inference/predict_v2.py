@@ -37,26 +37,26 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 TRAIN_DIR = os.path.join(REPO, "finetune", "train")
 sys.path.insert(0, HERE)          # inference/utils.py
-sys.path.insert(0, TRAIN_DIR)     # common.* + configs.*
+sys.path.insert(0, TRAIN_DIR)     # common.*
 
 from utils import GetMACCSKeys, Seq_to_vec, get_molT5_embed   # noqa: E402
 from common import data as D, eval_model as E                 # noqa: E402
 
 # the canonical fine-tuned model family written up for CataPro-v2
-METHOD = "dual_residual_stabilized__composite_hinge"
+METHOD = "CataPro-v2"
 RUN_DIRS = {
-    "kcat": os.path.join(TRAIN_DIR, "kcat", METHOD),
-    "Km": os.path.join(TRAIN_DIR, "Km", METHOD),
-    "kcat_over_Km": os.path.join(TRAIN_DIR, "kcat_over_Km", METHOD),
+    "kcat": os.path.join(TRAIN_DIR, "kcat", METHOD, "fold0"),
+    "Km": os.path.join(TRAIN_DIR, "Km", METHOD, "fold0"),
+    "kcat_over_Km": os.path.join(TRAIN_DIR, "kcat_over_Km", METHOD, "fold0"),
 }
 
 
-def extract_features(inp_df, model_dpath):
+def extract_features(inp_df, model_dpath, device=None):
     """(sequence, smiles) -> [ProtT5 1024 | MolT5 768 | MACCS 167] float32."""
     sequences = inp_df["sequence"].values.copy()
     smiles = inp_df["smiles"].values
-    prot = Seq_to_vec(sequences, os.path.join(model_dpath, "prot_t5_xl_uniref50"))
-    molt5 = get_molT5_embed(smiles, os.path.join(model_dpath, "molt5-base-smiles2caption"))
+    prot = Seq_to_vec(sequences, os.path.join(model_dpath, "prot_t5_xl_uniref50"), device=device)
+    molt5 = get_molT5_embed(smiles, os.path.join(model_dpath, "molt5-base-smiles2caption"), device=device)
     macc = GetMACCSKeys(smiles)
     feats = np.concatenate([prot, molt5, macc], axis=1).astype(np.float32)
     assert feats.shape[1] == D.N_FEAT, feats.shape
@@ -84,7 +84,7 @@ def main():
     # substrate name, so the substrate's SMILES is used as its identity (this is how
     # training groups rows too: one group per (enzyme, substrate)).
     groups = np.array([f"{i}_{s}" for i, s in zip(inp_df["Enzyme_id"], inp_df["smiles"])])
-    feats = extract_features(inp_df, a.model_dpath)
+    feats = extract_features(inp_df, a.model_dpath, device=a.device)
     delta = D.val_delta_context(feats, groups)
     n_single = sum(1 for g in np.unique(groups) if (groups == g).sum() < 2)
     if n_single:

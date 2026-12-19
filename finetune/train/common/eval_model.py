@@ -1,9 +1,5 @@
 """Inference for the fine-tuned models (replicates evaluation/eval_v4.py + eval_v4_kok.py).
 
-    python -m common.eval_model --task kcat --run_dir kcat/<method> \
-        --test_csv ../../datasets_finetune/mut_kcat.csv --eval_cache eval_cache/mut_kcat_eval.pkl \
-        --output kcat/<method>/eval/mut_kcat_post.csv [--delta_zero]
-
 `--delta_zero` skips the residual stream -> emits the fold-0 start ("Before").
 Group-mean centring of delta features is done over the whole test CSV, matching
 eval_v4.py; a group split across chunks therefore keeps one consistent mean.

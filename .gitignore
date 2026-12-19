@@ -1,0 +1,7 @@
+__pycache__/
+*.py[cod]
+/finetune/train/cache/
+/finetune/runs/
+/models/prot_t5_xl_uniref50/
+/models/molt5-base-smiles2caption/
+/catapro_v2_predict_score.csv

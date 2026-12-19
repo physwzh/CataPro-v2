@@ -7,7 +7,7 @@ import pandas as pd
 from rdkit import Chem
 from rdkit.Chem import MACCSkeys
 
-def Seq_to_vec(Sequence, ProtT5_model):
+def Seq_to_vec(Sequence, ProtT5_model, device=None):
     for i in range(len(Sequence)):
         if len(Sequence[i]) > 1000:
             Sequence[i] = Sequence[i][:500] + Sequence[i][-500:]
@@ -22,9 +22,7 @@ def Seq_to_vec(Sequence, ProtT5_model):
     tokenizer = T5Tokenizer.from_pretrained(ProtT5_model, do_lower_case=False)
     model = T5EncoderModel.from_pretrained(ProtT5_model)
     gc.collect()
-    print(torch.cuda.is_available())
-    # 'cuda:0' if torch.cuda.is_available() else
-    device = torch.device('cuda:0' if torch.cuda.is_available() else 'cpu')
+    device = torch.device(device or ('cuda:0' if torch.cuda.is_available() else 'cpu'))
     model = model.to(device)
     model = model.eval()
     features = []
@@ -69,11 +67,11 @@ def GetMACCSKeys(smiles_list):
         final_values = np.concatenate(final_values, axis=0)
     return final_values
     
-def get_molT5_embed(smiles_list, Molt5_model):
+def get_molT5_embed(smiles_list, Molt5_model, device=None):
 
     tokenizer = T5Tokenizer.from_pretrained(Molt5_model)
     model = T5EncoderModel.from_pretrained(Molt5_model)
-    device = torch.device('cuda:0' if torch.cuda.is_available() else 'cpu')
+    device = torch.device(device or ('cuda:0' if torch.cuda.is_available() else 'cpu'))
     model = model.to(device)
     model = model.eval()
     N_smiles = len(smiles_list)
