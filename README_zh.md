@@ -30,6 +30,14 @@ pip install torch transformers
 | [ProtT5](https://huggingface.co/Rostlab/prot_t5_xl_uniref50) | 酶序列编码（1024 维） | `models/prot_t5_xl_uniref50/` |
 | [MolT5](https://huggingface.co/laituan245/molt5-base-smiles2caption) | 底物 SMILES 编码（768 维） | `models/molt5-base-smiles2caption/` |
 
+在仓库根目录下载这两个模型仓库（需要安装 Git LFS）：
+
+```bash
+git lfs install
+git clone https://huggingface.co/Rostlab/prot_t5_xl_uniref50 models/prot_t5_xl_uniref50
+git clone https://huggingface.co/laituan245/molt5-base-smiles2caption models/molt5-base-smiles2caption
+```
+
 两个编码器目录由 `.gitignore` 排除。推理从 `finetune/train/` 加载微调权重；`models/` 下的三个任务权重目录用于初始化训练。
 
 ## 2. 仓库结构

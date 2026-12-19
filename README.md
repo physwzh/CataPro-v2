@@ -30,6 +30,14 @@ Download the model and tokenizer files for the two pretrained encoders:
 | [ProtT5](https://huggingface.co/Rostlab/prot_t5_xl_uniref50) | Enzyme sequence encoding (1024 dimensions) | `models/prot_t5_xl_uniref50/` |
 | [MolT5](https://huggingface.co/laituan245/molt5-base-smiles2caption) | Substrate SMILES encoding (768 dimensions) | `models/molt5-base-smiles2caption/` |
 
+Download both model repositories from the repository root (requires Git LFS):
+
+```bash
+git lfs install
+git clone https://huggingface.co/Rostlab/prot_t5_xl_uniref50 models/prot_t5_xl_uniref50
+git clone https://huggingface.co/laituan245/molt5-base-smiles2caption models/molt5-base-smiles2caption
+```
+
 The encoder directories are excluded by `.gitignore`. Inference loads the fine-tuned checkpoints from `finetune/train/`. The three task-specific checkpoint directories under `models/` provide the training initialization weights.
 
 ## 2. Repository layout
