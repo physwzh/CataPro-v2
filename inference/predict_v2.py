@@ -5,10 +5,9 @@ mutation-effect residual stream. For each input it predicts
 
     out = out_abs(x) + scale * delta(x - group_mean(x))
 
-where the group is the (enzyme, substrate) pair. The delta term is only
-meaningful when several rows share one target+substrate group; for a group with
-a single row delta == 0 and the prediction falls back to the frozen CataPro base
-model (this mirrors how the models were trained/tested).
+where the group is the (enzyme, substrate) pair. Group means are computed from
+the rows in the input file. For a singleton group the centred feature vector is
+zero; the residual network still runs and its correction need not be zero.
 
 Input CSV must have the columns `Enzyme_id, type, sequence, smiles` (same layout
 as `samples/sample_inp.csv`); `type` is the wild-type/mutant flag, and the group
@@ -88,8 +87,8 @@ def main():
     delta = D.val_delta_context(feats, groups)
     n_single = sum(1 for g in np.unique(groups) if (groups == g).sum() < 2)
     if n_single:
-        print(f"[predict_v2] {n_single} group(s) have a single row -> delta=0 for them "
-              f"(base-model output)")
+        print(f"[predict_v2] {n_single} group(s) have a single row; "
+              "centred features are zero, but the residual correction may be nonzero")
 
     # kcat / Km: one DualStreamRegressor each; kcat/Km: the fused ActivityModel
     kcat_model, _ = E.load_model_for_run("kcat", RUN_DIRS["kcat"], a.device)

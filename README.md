@@ -86,7 +86,12 @@ Keep an index as the first CSV column, as in [samples/sample_inp.csv](samples/sa
 | P10632 | V181I | MEPFVVLVLCLSFMLLFSLWRQSCRR… | CCCCCC=CCC=CCC=CCC=CCCCC(=O)O |
 | P10632 | I331T | MEPFVVLVLCLSFMLLFSLWRQSCRR… | CCCCCC=CCC=CCC=CCC=CCCCC(=O)O |
 
-The sample contains the wild type and four single mutants of cytochrome P450 2C8 (P10632). Inference groups rows by `Enzyme_id` and `smiles`. To compare variants together, put them in the same input file with the same enzyme ID and substrate SMILES. A group with only one row receives a zero vector as input to the residual stream.
+The sample contains the wild type and four single mutants of cytochrome P450 2C8 (P10632). One CSV can contain different enzymes and substrates. Inference groups rows by the combination of `Enzyme_id` and `smiles` and computes a separate feature mean for each group.
+
+- Use the same `Enzyme_id` for the wild type and mutants of one enzyme, and supply each variant's full sequence. Use distinct IDs for different enzymes.
+- Grouping uses the SMILES string as written; equivalent SMILES are not normalized. Use exactly the same representation for the same substrate.
+- Each group mean uses all rows in that group in the current input file. Put variants to be compared in the same file. Adding or removing variants or splitting them across files can change predictions. A wild-type row is not required.
+- A group with one row receives a zero vector as input to the residual stream. The residual network still runs, and its correction is not guaranteed to be zero.
 
 ### 3.2 Run inference
 
